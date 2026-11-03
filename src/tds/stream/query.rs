@@ -243,19 +243,48 @@ impl<'a> QueryStream<'a> {
 
     /// Collects the output of the first query, dropping any further
     /// results.
-    pub async fn into_first_result(self) -> crate::Result<Vec<Row>> {
-        let mut results = self.into_results().await?.into_iter();
-        let rows = results.next().unwrap_or_default();
+    ///
+    /// The rest of the response is read and dropped as it arrives, rather
+    /// than collected, so an error anywhere in it still surfaces.
+    pub async fn into_first_result(mut self) -> crate::Result<Vec<Row>> {
+        let mut rows = Vec::new();
+        let mut first = None;
+
+        while let Some(item) = self.try_next().await? {
+            let (index, row) = match item {
+                QueryItem::Metadata(meta) => (meta.result_index(), None),
+                QueryItem::Row(row) => (row.result_index(), Some(row)),
+            };
+            // The result set the stream was in when collection began, which
+            // may not be the response's first if it has been read from.
+            if *first.get_or_insert(index) == index {
+                rows.extend(row);
+            }
+        }
 
         Ok(rows)
     }
 
     /// Collects the first row from the output of the first query, dropping any
     /// further rows.
-    pub async fn into_row(self) -> crate::Result<Option<Row>> {
-        let mut results = self.into_first_result().await?.into_iter();
+    ///
+    /// The rest of the response is read and dropped as it arrives, rather
+    /// than collected, so an error anywhere in it still surfaces.
+    pub async fn into_row(mut self) -> crate::Result<Option<Row>> {
+        let mut found = None;
+        let mut first = None;
 
-        Ok(results.next())
+        while let Some(item) = self.try_next().await? {
+            let (index, row) = match item {
+                QueryItem::Metadata(meta) => (meta.result_index(), None),
+                QueryItem::Row(row) => (row.result_index(), Some(row)),
+            };
+            if *first.get_or_insert(index) == index && found.is_none() {
+                found = row;
+            }
+        }
+
+        Ok(found)
     }
 
     /// Convert the stream into a stream of rows, skipping metadata items.

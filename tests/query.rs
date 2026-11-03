@@ -3751,3 +3751,37 @@ where
 
     Ok(())
 }
+
+#[test_on_runtimes]
+async fn first_result_collectors_keep_the_first_result_set_and_read_the_rest<S>(
+    mut conn: tds_driver::Client<S>,
+) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    // An empty first result set, then a full one.
+    let sql = "SELECT 1 AS n WHERE 1 = 0; SELECT 2 AS m";
+    let rows = conn.simple_query(sql).await?.into_first_result().await?;
+    assert!(rows.is_empty(), "{rows:?}");
+    assert!(conn.simple_query(sql).await?.into_row().await?.is_none());
+
+    // An error after the first result set still surfaces, and the connection
+    // is left clean.
+    let sql = "SELECT 1 AS n; SELECT 1/0";
+    assert!(conn.simple_query(sql).await?.into_row().await.is_err());
+    assert!(conn
+        .simple_query(sql)
+        .await?
+        .into_first_result()
+        .await
+        .is_err());
+    let one = conn
+        .simple_query("SELECT 1")
+        .await?
+        .into_row()
+        .await?
+        .unwrap();
+    assert_eq!(one.get::<i32, _>(0), Some(1));
+
+    Ok(())
+}
