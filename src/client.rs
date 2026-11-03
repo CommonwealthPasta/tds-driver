@@ -660,13 +660,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Client<S> {
         &mut self,
         isolation_level: IsolationLevel,
     ) -> crate::Result<()> {
-        let req = TransactionManagerRequest::begin(
-            self.connection.context().transaction_descriptor(),
-            isolation_level,
-            "",
-        );
-
-        self.send_transaction_manager_request(req).await
+        self.send_transaction_manager_request(|desc| {
+            TransactionManagerRequest::begin(desc, isolation_level, "")
+        })
+        .await
     }
 
     /// Commits the active transaction using a Transaction Manager request
@@ -675,12 +672,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Client<S> {
     /// After a successful commit the connection is no longer scoped to a
     /// transaction.
     pub async fn commit_transaction(&mut self) -> crate::Result<()> {
-        let req = TransactionManagerRequest::commit(
-            self.connection.context().transaction_descriptor(),
-            "",
-        );
-
-        self.send_transaction_manager_request(req).await
+        self.send_transaction_manager_request(|desc| TransactionManagerRequest::commit(desc, ""))
+            .await
     }
 
     /// Rolls back the active transaction using a Transaction Manager request
@@ -689,12 +682,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Client<S> {
     /// After a successful rollback the connection is no longer scoped to a
     /// transaction.
     pub async fn rollback_transaction(&mut self) -> crate::Result<()> {
-        let req = TransactionManagerRequest::rollback(
-            self.connection.context().transaction_descriptor(),
-            "",
-        );
-
-        self.send_transaction_manager_request(req).await
+        self.send_transaction_manager_request(|desc| TransactionManagerRequest::rollback(desc, ""))
+            .await
     }
 
     /// Creates a named savepoint in the active transaction using a Transaction
@@ -707,19 +696,20 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Client<S> {
         &mut self,
         name: impl Into<Cow<'a, str>>,
     ) -> crate::Result<()> {
-        let req = TransactionManagerRequest::save(
-            self.connection.context().transaction_descriptor(),
-            name,
-        );
-
-        self.send_transaction_manager_request(req).await
+        self.send_transaction_manager_request(|desc| TransactionManagerRequest::save(desc, name))
+            .await
     }
 
-    async fn send_transaction_manager_request(
+    /// Sends the request `build` makes from the current transaction
+    /// descriptor. The descriptor is read only once any unread response has
+    /// been drained: a transaction that began or ended in it changes the one
+    /// the request must carry.
+    async fn send_transaction_manager_request<'r>(
         &mut self,
-        req: TransactionManagerRequest<'_>,
+        build: impl FnOnce([u8; 8]) -> TransactionManagerRequest<'r>,
     ) -> crate::Result<()> {
         self.connection.flush_stream().await?;
+        let req = build(self.connection.context().transaction_descriptor());
 
         let id = self.connection.context_mut().next_packet_id();
         self.connection

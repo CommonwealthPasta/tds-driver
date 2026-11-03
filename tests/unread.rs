@@ -260,3 +260,24 @@ async fn a_token_too_large_to_read_again_is_skipped() -> Result<()> {
 
     Ok(())
 }
+
+/// The commit is built after the unread response is drained, so it names the
+/// transaction that began there. Built before, it carried the old descriptor,
+/// the server refused it (3989) and the transaction stayed open.
+#[test_on_runtimes]
+async fn a_transaction_begun_in_an_unread_response_can_be_committed<S>(
+    mut conn: Client<S>,
+) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    read_one_row(&mut conn, "SELECT 1 AS a; BEGIN TRAN; SELECT 2 AS b").await?;
+    conn.commit_transaction().await?;
+    assert_eq!(0, trancount(&mut conn).await?);
+
+    read_one_row(&mut conn, "SELECT 1 AS a; BEGIN TRAN; SELECT 2 AS b").await?;
+    conn.rollback_transaction().await?;
+    assert_eq!(0, trancount(&mut conn).await?);
+
+    Ok(())
+}

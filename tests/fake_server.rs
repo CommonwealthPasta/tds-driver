@@ -178,3 +178,101 @@ async fn login_done_error_without_an_error_token_fails_the_connect() {
         Ok(_) => panic!("the connect must fail"),
     }
 }
+
+/// Like [`fake_server`], and also records the payload of every message the
+/// client sends, headers stripped, in order.
+async fn recording_fake_server(
+    login: Vec<u8>,
+    responses: Vec<Vec<u8>>,
+) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = std::sync::Arc::clone(&sent);
+
+    tokio::spawn(async move {
+        let (mut s, _) = listener.accept().await.unwrap();
+        for answer in [prelogin(), login].into_iter().chain(responses) {
+            let mut message = Vec::new();
+            loop {
+                let mut h = [0u8; 8];
+                if s.read_exact(&mut h).await.is_err() {
+                    return;
+                }
+                let mut body = vec![0u8; u16::from_be_bytes([h[2], h[3]]) as usize - 8];
+                s.read_exact(&mut body).await.unwrap();
+                message.extend(body);
+                if h[1] & 1 == 1 {
+                    break;
+                }
+            }
+            seen.lock().unwrap().push(message);
+            s.write_all(&packet(4, &answer)).await.unwrap();
+        }
+        let _ = s.read(&mut [0u8; 1]).await;
+    });
+
+    (port, sent)
+}
+
+/// ENVCHANGE type 8: a transaction began, with this descriptor.
+fn begin_transaction(desc: [u8; 8]) -> Vec<u8> {
+    let mut t = vec![0xE3, 11, 0, 8, 8];
+    t.extend_from_slice(&desc);
+    t.push(0);
+    t
+}
+
+/// COLMETADATA for one `int` column.
+fn int_column(name: &str) -> Vec<u8> {
+    let mut t = vec![0x81, 1, 0, 0, 0, 0, 0, 0, 0, 0x38];
+    t.extend(b_varchar(name));
+    t
+}
+
+/// ROW with one `int`.
+fn int_row(n: i32) -> Vec<u8> {
+    let mut t = vec![0xD1];
+    t.extend_from_slice(&n.to_le_bytes());
+    t
+}
+
+/// The transaction descriptor in a request's ALL_HEADERS block.
+fn descriptor_of(request: &[u8]) -> [u8; 8] {
+    request[10..18].try_into().unwrap()
+}
+
+/// A transaction that began in a response the caller never read is still the
+/// one a transaction manager request names.
+#[tokio::test]
+async fn an_unread_begin_is_applied_before_a_commit_is_built() -> Result<()> {
+    const DESC: [u8; 8] = [1, 2, 3, 4, 5, 6, 7, 8];
+    let responses = vec![
+        [
+            int_column("n"),
+            int_row(1),
+            begin_transaction(DESC),
+            done(0),
+        ]
+        .concat(),
+        done(0),
+    ];
+    let (port, sent) = recording_fake_server(login(TDS_7_4, 0), responses).await;
+    let mut config = Config::new();
+    config.host("127.0.0.1");
+    config.port(port);
+    config.encryption(EncryptionLevel::NotSupported);
+    config.authentication(AuthMethod::sql_server("sa", "x"));
+    let tcp = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let mut conn = Client::connect(config, tcp.compat_write()).await?;
+
+    let stream = conn.simple_query("SELECT 1 AS n; BEGIN TRAN").await?;
+    drop(stream);
+    conn.commit_transaction().await?;
+
+    let sent = sent.lock().unwrap();
+    // PRELOGIN, LOGIN7, the batch, then the commit.
+    assert_eq!(sent.len(), 4);
+    assert_eq!(descriptor_of(&sent[3]), DESC);
+    Ok(())
+}
