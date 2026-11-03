@@ -3717,3 +3717,37 @@ where
 
     Ok(())
 }
+
+#[test_on_runtimes]
+async fn a_partly_read_stream_keeps_its_first_row<S>(mut conn: tds_driver::Client<S>) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    let sql = "SELECT 1 AS n UNION ALL SELECT 2 ORDER BY n; SELECT 3 AS m";
+
+    // The metadata item has been read; the rows have not.
+    let mut stream = conn.simple_query(sql).await?;
+    assert!(matches!(
+        stream.try_next().await?,
+        Some(QueryItem::Metadata(_))
+    ));
+    let results = stream.into_results().await?;
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0].len(), 2, "{results:?}");
+    assert_eq!(results[1].len(), 1);
+
+    // Read past the first row as well.
+    let mut stream = conn.simple_query(sql).await?;
+    stream.try_next().await?;
+    assert!(matches!(stream.try_next().await?, Some(QueryItem::Row(_))));
+    let rows = stream.into_first_result().await?;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].get::<i32, _>(0), Some(2));
+
+    let mut stream = conn.simple_query(sql).await?;
+    stream.try_next().await?;
+    let row = stream.into_row().await?.unwrap();
+    assert_eq!(row.get::<i32, _>(0), Some(1));
+
+    Ok(())
+}

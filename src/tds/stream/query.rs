@@ -222,21 +222,22 @@ impl<'a> QueryStream<'a> {
     /// of querying.
     pub async fn into_results(mut self) -> crate::Result<Vec<Vec<Row>>> {
         let mut results: Vec<Vec<Row>> = Vec::new();
-        let mut result: Vec<Row> = if self.try_next().await?.is_some() {
-            Vec::new()
-        } else {
-            return Ok(results);
-        };
+        // `None` until the first item, so an empty stream gives no result
+        // sets rather than one empty one.
+        let mut result: Option<Vec<Row>> = None;
 
         while let Some(item) = self.try_next().await? {
-            if let QueryItem::Row(row) = item {
-                result.push(row);
-            } else {
-                results.push(result);
-                result = Vec::new();
+            match item {
+                // The stream may have been read past its metadata already.
+                QueryItem::Row(row) => result.get_or_insert_with(Vec::new).push(row),
+                QueryItem::Metadata(_) => {
+                    if let Some(done) = result.replace(Vec::new()) {
+                        results.push(done);
+                    }
+                }
             }
         }
-        results.push(result);
+        results.extend(result);
         Ok(results)
     }
 
