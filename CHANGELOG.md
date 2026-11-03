@@ -10,6 +10,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 of [`tiberius`](https://github.com/prisma/tiberius). The entries for 0.13.1 and
 earlier are that history, under those names; up to 0.12.3 it is upstream's.
 
+## [Unreleased]
+
+### Fixed
+
+- **A transaction manager request names the transaction as it stands once
+  any unread response has been drained.** `begin_transaction`,
+  `commit_transaction`, `rollback_transaction` and `save_transaction` used to
+  read the descriptor first, so a `BEGIN TRAN` or `COMMIT` sitting unread
+  behind a result set was missed: the server refused the request (3989) and
+  the transaction stayed open, holding its locks.
+
+- **`into_results`, `into_first_result` and `into_row` keep the first item of
+  a stream that has already been read from.** They used to drop it, taking it
+  for the metadata, so a stream read past its metadata lost its first row.
+
+- **`#[derive(TableValueRow)]` compiles for owned fields** such as `String`
+  and `Vec<u8>`. It used to move each field out of `&self`, which only
+  compiled for `Copy` types. Fields are cloned.
+
+### Changed
+
+- **`into_row` and `into_first_result` no longer collect the whole
+  response.** They keep the rows asked for and read the rest as it arrives,
+  still surfacing an error anywhere in it.
+
 ## [0.2.0] - 2026-10-29
 
 ### Breaking
