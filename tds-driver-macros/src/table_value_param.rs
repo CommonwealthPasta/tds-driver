@@ -100,7 +100,7 @@ impl FieldExt {
     }
     pub(crate) fn as_bind(&self) -> TokenStream {
         let name = &self.ident;
-        sp_quote!(data_row.add_field(self.#name))
+        sp_quote!(data_row.add_field(self.#name.clone()))
     }
 }
 
@@ -134,9 +134,9 @@ mod tests {
                     stringify! { SomeGeoList }
                 }
                 fn bind_fields(&self, data_row: &mut tds_driver::SqlTableDataRow<'query>) {
-                    data_row.add_field(self.id);
-                    data_row.add_field(self.lat);
-                    data_row.add_field(self.lon);
+                    data_row.add_field(self.id.clone());
+                    data_row.add_field(self.lat.clone());
+                    data_row.add_field(self.lon.clone());
                 }
             }
         );
@@ -169,8 +169,8 @@ mod tests {
                     stringify! { AnotherGeoList }
                 }
                 fn bind_fields(&self, data_row: &mut tds_driver::SqlTableDataRow<'e>) {
-                    data_row.add_field(self.id);
-                    data_row.add_field(self.s);
+                    data_row.add_field(self.id.clone());
+                    data_row.add_field(self.s.clone());
                 }
             }
         );

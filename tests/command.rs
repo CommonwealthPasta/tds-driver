@@ -517,3 +517,66 @@ where
 
     Ok(())
 }
+
+#[derive(TableValueRow)]
+struct OwnedRow {
+    id: i32,
+    name: String,
+    blob: Vec<u8>,
+}
+
+/// The derive used to move each field out of `&self`, so a `String` or
+/// `Vec<u8>` field would not compile.
+#[test_on_runtimes]
+async fn a_derived_row_with_owned_fields_binds<S>(mut conn: tds_driver::Client<S>) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    let db_type = random_table().await;
+    let proc_name = random_table().await;
+
+    conn.simple_query(format!(
+        "create type dbo.[{db_type}] as table (id int not null, name nvarchar(50), blob varbinary(50))"
+    ))
+    .await?
+    .into_results()
+    .await?;
+    conn.simple_query(format!(
+        "create or alter procedure {proc_name} @rows dbo.[{db_type}] readonly as \
+         select id, name, blob from @rows order by id"
+    ))
+    .await?
+    .into_results()
+    .await?;
+
+    let rows = vec![
+        OwnedRow {
+            id: 1,
+            name: "one".into(),
+            blob: vec![1, 2],
+        },
+        OwnedRow {
+            id: 2,
+            name: "two".into(),
+            blob: vec![],
+        },
+    ];
+    let mut cmd = Command::new(&proc_name);
+    cmd.bind_table_with_dbtype("@rows", &db_type, rows);
+    let result = cmd.exec(&mut conn).await?.into_command_result().await?;
+
+    let got = result.to_query_result(0).unwrap();
+    assert_eq!(got.len(), 2);
+    assert_eq!(got[0].get::<&str, _>("name"), Some("one"));
+    assert_eq!(got[0].get::<&[u8], _>("blob"), Some(&[1u8, 2][..]));
+    assert_eq!(got[1].get::<&str, _>("name"), Some("two"));
+    assert_eq!(got[1].get::<&[u8], _>("blob"), Some(&[][..]));
+
+    conn.simple_query(format!(
+        "drop procedure {proc_name}; drop type dbo.[{db_type}]"
+    ))
+    .await?
+    .into_results()
+    .await?;
+    Ok(())
+}
