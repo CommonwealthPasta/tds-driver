@@ -55,7 +55,7 @@ smol) and it does the rest.
 
 ```toml
 [dependencies]
-tds-driver = "0.1"
+tds-driver = "0.2"
 ```
 
 ```rust
