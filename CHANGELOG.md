@@ -12,6 +12,16 @@ earlier are that history, under those names; up to 0.12.3 it is upstream's.
 
 ## [Unreleased]
 
+### Added
+
+- **A `jiff` feature maps jiff 1.x date and time types,** in
+  `tds_driver::time::jiff`: `civil::Date`, `civil::Time` and
+  `civil::DateTime` as `date`, `time` and `datetime2`, `Timestamp` as a UTC
+  `datetime2`, and `ZonedDateTime` as `datetimeoffset`, the same SQL types
+  the `chrono` mappings use. It pulls in jiff without its time zone database.
+  A UTC value later than jiff's `Timestamp::MAX`, 9999-12-30T22:00:00.999999999Z,
+  is an error to read as a `Timestamp` or `ZonedDateTime`.
+
 ### Fixed
 
 - **A transaction manager request names the transaction as it stands once
@@ -29,11 +39,29 @@ earlier are that history, under those names; up to 0.12.3 it is upstream's.
   and `Vec<u8>`. It used to move each field out of `&self`, which only
   compiled for `Copy` types. Fields are cloned.
 
+- **A `datetime` parameter outside 1753-01-01 to 9999-12-31 is an error
+  before it is sent.** Only bulk loads and table-valued parameters checked
+  the range, so a parameter outside it, such as a `DateTime::new` before 1753
+  or a value that rounds up into 10000-01-01, reached the server, which
+  answered that the RPC stream was incorrect. The same held for
+  `NaiveDateTime` and `PrimitiveDateTime` without `tds73`, which go as
+  `datetime`.
+
 ### Changed
 
 - **`into_row` and `into_first_result` no longer collect the whole
   response.** They keep the rows asked for and read the rest as it arrives,
   still surfacing an error anywhere in it.
+
+### Deprecated
+
+- **The `chrono` feature and `tds_driver::time::chrono`.** chrono is no
+  longer maintained ([RUSTSEC-2026-0543]); use the `jiff` feature, which maps
+  the same SQL types the same way. The feature still works and is marked
+  deprecated in the documentation, but using it doesn't warn at compile time.
+  It will be removed in a future major version.
+
+[RUSTSEC-2026-0543]: https://rustsec.org/advisories/RUSTSEC-2026-0543
 
 ## [0.2.0] - 2026-10-29
 
