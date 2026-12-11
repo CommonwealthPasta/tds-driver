@@ -2523,6 +2523,39 @@ where
     Ok(())
 }
 
+// A datetime parameter outside 1753-01-01 to 9999-12-31 used to reach the
+// server, which answered that the RPC stream was incorrect. It is an error
+// before anything is sent, and the connection stays usable.
+#[test_on_runtimes]
+async fn datetime_parameter_out_of_range_is_a_client_error<S>(
+    mut conn: tds_driver::Client<S>,
+) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    use tds_driver::{error::Error, time::DateTime, ColumnData};
+
+    // 1752-12-31 and 10000-01-01.
+    for days in [-53_691, 2_958_464] {
+        let param = ColumnData::DateTime(Some(DateTime::new(days, 0)));
+
+        match conn.query("SELECT @P1", &[&param]).await {
+            Err(Error::Conversion(_)) => {}
+            other => panic!("{days}: {:?}", other.map(drop)),
+        }
+
+        let row = conn
+            .query("SELECT 1", &[])
+            .await?
+            .into_row()
+            .await?
+            .unwrap();
+        assert_eq!(Some(1), row.get::<i32, _>(0), "{days}");
+    }
+
+    Ok(())
+}
+
 // time crate
 
 #[cfg(all(not(feature = "tds73"), feature = "time"))]

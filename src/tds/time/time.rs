@@ -307,6 +307,35 @@ mod tests {
         assert_eq!(ticks(at(23, 59, 59, 998_000_000)), (0, 25_919_999));
     }
 
+    #[cfg(not(feature = "tds73"))]
+    #[test]
+    fn datetimes_outside_1753_to_9999_are_encode_errors() {
+        use crate::ToSql;
+
+        let at = |y, m, d, nano| {
+            Date::from_calendar_date(y, m, d)
+                .unwrap()
+                .with_hms_nano(23, 59, 59, nano)
+                .unwrap()
+        };
+
+        // The last rounds up to 10000-01-01.
+        for dt in [
+            at(1, Month::January, 1, 0),
+            at(1752, Month::December, 31, 0),
+            at(9999, Month::December, 31, 999_000_000),
+        ] {
+            let err = encode(dt.to_sql()).unwrap_err();
+            assert!(matches!(err, crate::Error::Conversion(_)), "{dt}: {err:?}");
+        }
+
+        let first = Date::from_calendar_date(1753, Month::January, 1)
+            .unwrap()
+            .midnight();
+        encode(first.to_sql()).unwrap();
+        encode(at(9999, Month::December, 31, 997_000_000).to_sql()).unwrap();
+    }
+
     #[cfg(feature = "tds73")]
     #[test]
     fn time_from_sql_and_back() {
@@ -460,7 +489,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "tds73")]
     fn encode(data: ColumnData<'_>) -> crate::Result<()> {
         use crate::tds::codec::Encode;
 

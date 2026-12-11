@@ -412,17 +412,12 @@ fn to_datetime(days: i64, units: u64) -> crate::Result<DateTime> {
     let fragments = (units + PER_FRAGMENT / 2) / PER_FRAGMENT;
     let days = days + (fragments / FRAGMENTS_PER_DAY) as i64;
 
-    // 1753-01-01 ..= 9999-12-31
-    if !(-53_690..=2_958_463).contains(&days) {
-        return Err(crate::Error::Conversion(
-            "value is outside the datetime range of 1753-01-01 to 9999-12-31".into(),
-        ));
-    }
+    let days = i32::try_from(days)
+        .ok()
+        .filter(|days| DateTime::DAYS.contains(days))
+        .ok_or_else(DateTime::out_of_range)?;
 
-    Ok(DateTime::new(
-        days as i32,
-        (fragments % FRAGMENTS_PER_DAY) as u32,
-    ))
+    Ok(DateTime::new(days, (fragments % FRAGMENTS_PER_DAY) as u32))
 }
 
 /// Rounds half up to the minute, carrying into the next day.
@@ -3218,5 +3213,29 @@ mod tests {
             let err = encode_with_ti(&ti, data).unwrap_err();
             assert!(matches!(err, Error::Conversion(_)), "{ti:?}: {err:?}");
         }
+    }
+
+    /// A parameter has no column type, so it skipped the range check of
+    /// `to_datetime`: a day before 1753 or after 9999 reached the server,
+    /// which called the RPC stream malformed.
+    #[test]
+    fn datetime_parameters_outside_1753_to_9999_are_errors() {
+        let param = |days, ticks| {
+            ColumnData::DateTime(Some(DateTime::new(days, ticks))).encode_rpc_param(
+                &mut BytesMut::new(),
+                false,
+                None,
+            )
+        };
+
+        // 1752-12-31, 10000-01-01, 0001-01-01 and the ends of i32.
+        for days in [-53_691, 2_958_464, -693_595, i32::MIN, i32::MAX] {
+            let err = param(days, 0).unwrap_err();
+            assert!(matches!(err, Error::Conversion(_)), "{days}: {err:?}");
+        }
+
+        // 1753-01-01 00:00 and 9999-12-31 23:59:59.997.
+        param(-53_690, 0).unwrap();
+        param(2_958_463, 300 * 86_400 - 1).unwrap();
     }
 }

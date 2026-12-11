@@ -609,4 +609,39 @@ mod tests {
             .unwrap();
         encode(last.to_sql()).unwrap();
     }
+
+    #[cfg(not(feature = "tds73"))]
+    #[test]
+    fn datetimes_outside_1753_to_9999_are_encode_errors() {
+        use crate::ToSql;
+
+        let at = |y, m, d, nano| {
+            NaiveDate::from_ymd_opt(y, m, d)
+                .unwrap()
+                .and_hms_nano_opt(23, 59, 59, nano)
+                .unwrap()
+        };
+
+        // The last rounds up to 10000-01-01.
+        for naive in [
+            at(1, 1, 1, 0),
+            at(1752, 12, 31, 0),
+            at(9999, 12, 31, 999_000_000),
+        ] {
+            for data in [naive.to_sql(), naive.into_sql()] {
+                let err = encode(data).unwrap_err();
+                assert!(
+                    matches!(err, crate::Error::Conversion(_)),
+                    "{naive}: {err:?}"
+                );
+            }
+        }
+
+        let first = NaiveDate::from_ymd_opt(1753, 1, 1)
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap();
+        encode(first.to_sql()).unwrap();
+        encode(at(9999, 12, 31, 997_000_000).to_sql()).unwrap();
+    }
 }

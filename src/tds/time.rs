@@ -56,6 +56,15 @@ impl DateTime {
     /// cannot fail, so the encoder rejects it.
     pub(crate) const LEAP_SECOND: u32 = u32::MAX;
 
+    /// The days the server holds: 1753-01-01 to 9999-12-31.
+    pub(crate) const DAYS: std::ops::RangeInclusive<i32> = -53_690..=2_958_463;
+
+    pub(crate) fn out_of_range() -> crate::Error {
+        crate::Error::Conversion(
+            "value is outside the datetime range of 1753-01-01 to 9999-12-31".into(),
+        )
+    }
+
     /// Construct a new `DateTime` instance.
     pub fn new(days: i32, seconds_fragments: u32) -> Self {
         Self {
@@ -110,8 +119,13 @@ impl DateTime {
         Ok((self.seconds_fragments * 10 + 1) / 3)
     }
 
-    /// Fails unless the server holds the value: under 24 hours.
+    /// Fails unless the server holds the value: a day in [`Self::DAYS`] and
+    /// under 24 hours. A day outside it used to be sent, and the server
+    /// called the RPC stream malformed.
     pub(crate) fn validate(self) -> crate::Result<()> {
+        if !Self::DAYS.contains(&self.days) {
+            return Err(Self::out_of_range());
+        }
         if self.seconds_fragments == Self::LEAP_SECOND {
             return Err(crate::Error::Conversion(
                 "datetime: SQL Server has no leap seconds (second 60)".into(),
