@@ -1,9 +1,20 @@
 //! Mappings between TDS and and Chrono types (with `chrono` feature flag
 //! enabled).
 //!
-//! The chrono library offers better ergonomy, but is known to hold certain
-//! security vulnerabilities. The code here is for legacy purposes, please use
-//! `time` crate for greenfield projects.
+//! **Deprecated.** chrono is no longer maintained ([RUSTSEC-2026-0543]), and
+//! this module will be removed in a future major version. Use the `jiff`
+//! feature and `tds_driver::time::jiff` instead, which maps the same SQL types
+//! the same way:
+//!
+//! | chrono | jiff |
+//! |---|---|
+//! | `NaiveDate` | `civil::Date` |
+//! | `NaiveTime` | `civil::Time` |
+//! | `NaiveDateTime` | `civil::DateTime` |
+//! | `DateTime<Utc>` | `Timestamp` |
+//! | `DateTime<FixedOffset>` | `ZonedDateTime` |
+//!
+//! [RUSTSEC-2026-0543]: https://rustsec.org/advisories/RUSTSEC-2026-0543
 
 #[cfg(not(feature = "tds73"))]
 use super::DateTime as DateTime1;

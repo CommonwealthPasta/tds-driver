@@ -111,7 +111,7 @@ Notes:
 
 CI runs the suite on Linux, Windows, and macOS across several feature
 combinations (`--features=all`, `--no-default-features`, and individual
-`chrono` / `time` / `rustls` / `vendored-openssl` selections) against each
+`chrono` / `jiff` / `time` / `rustls` / `vendored-openssl` selections) against each
 supported SQL Server version. If you touch anything runtime- or type-related,
 it is worth testing more than just the default feature set locally.
 
@@ -175,8 +175,9 @@ Optional functionality is gated behind Cargo features (see `[features]` in
   `vendored-openssl` (statically links OpenSSL).
 - **Async runtimes / SQL Browser** — `sql-browser-tokio` and
   `sql-browser-smol` enable named-instance resolution for each runtime.
-- **Type support** — `chrono`, `time`, `rust_decimal`, `bigdecimal` map extra
-  SQL types to those crates.
+- **Type support** — `jiff`, `time`, `rust_decimal`, `bigdecimal` map extra
+  SQL types to those crates. `chrono` does too but is deprecated, as chrono is
+  no longer maintained.
 - **`tds73`** — enables TDS 7.3 protocol features (date/time types).
 - **`integrated-auth-gssapi`** — Kerberos/GSSAPI integrated auth on \*nix.
 

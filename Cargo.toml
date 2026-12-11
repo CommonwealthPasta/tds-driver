@@ -87,10 +87,18 @@ version = "0.7"
 features = ["compat"]
 optional = true
 
+# Deprecated: chrono is unmaintained (RUSTSEC-2026-0543). Use `jiff`.
 [dependencies.chrono]
 version = "0.4"
 optional = true
 default-features = false
+
+# Only civil types, timestamps and fixed offsets: no time zone database.
+[dependencies.jiff]
+version = "1"
+optional = true
+default-features = false
+features = ["std"]
 
 [dependencies.time]
 version = "0.3"
@@ -201,6 +209,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)'] }
 [features]
 all = [
     "chrono",
+    "jiff",
     "time",
     "tds73",
     "tds80",

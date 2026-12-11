@@ -149,8 +149,10 @@ let row = client.query("SELECT 1 AS n", &[]).await?.into_row().await?.unwrap();
 let n: i32 = row.get("n").unwrap();
 ```
 
-Type mappings are available via `FromSql`/`ToSql`, with optional `chrono`,
+Type mappings are available via `FromSql`/`ToSql`, with optional `jiff`,
 `time`, `rust_decimal`, `bigdecimal`, and `serde` support behind their features.
+`chrono` is still supported but deprecated, as chrono is no longer maintained:
+use `jiff`, which maps the same SQL types the same way.
 `Client::column_metadata()` exposes column type, size, precision/scale,
 nullability and identity flags.
 

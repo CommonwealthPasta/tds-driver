@@ -1,5 +1,10 @@
 //! Date and time handling.
 //!
+//! Each date and time library has a module behind the feature of the same
+//! name: [`jiff`](jiff/index.html), which is recommended,
+//! [`time`](time/index.html), and [`chrono`](chrono/index.html), which is
+//! deprecated because chrono is no longer maintained.
+//!
 //! When using the `tds73` feature flag together with SQL Server 2008 or later,
 //! the following [`time`] mappings to and from the database are available:
 //!
@@ -23,7 +28,22 @@
 
 #[cfg(feature = "chrono")]
 #[cfg_attr(docsrs, doc(cfg(feature = "chrono")))]
+// This marks the module deprecated in the documentation. It doesn't warn a
+// user of chrono types through it: rustc checks deprecation on items defined
+// in the module, and this module's public items are all re-exports. Not under
+// `cfg(test)`: the test harness names each chrono test through this module,
+// which would warn once per test.
+#[cfg_attr(
+    not(test),
+    deprecated(
+        note = "chrono is unmaintained (RUSTSEC-2026-0543): use the `jiff` feature and `tds_driver::time::jiff`"
+    )
+)]
 pub mod chrono;
+
+#[cfg(feature = "jiff")]
+#[cfg_attr(docsrs, doc(cfg(feature = "jiff")))]
+pub mod jiff;
 
 #[cfg(feature = "time")]
 #[cfg_attr(docsrs, doc(cfg(feature = "time")))]
@@ -252,7 +272,10 @@ impl Date {
 
     /// For `ToSql`, which cannot fail: a day count before year 1 becomes
     /// `u32::MAX`, which the encoder rejects like any day past 9999-12-31.
-    #[cfg_attr(not(any(feature = "chrono", feature = "time")), allow(dead_code))]
+    #[cfg_attr(
+        not(any(feature = "chrono", feature = "jiff", feature = "time")),
+        allow(dead_code)
+    )]
     pub(crate) fn from_signed_days(days: i64) -> Date {
         Date(u32::try_from(days).unwrap_or(u32::MAX))
     }

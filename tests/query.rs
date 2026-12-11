@@ -2806,6 +2806,236 @@ where
     Ok(())
 }
 
+// jiff
+
+#[cfg(all(not(feature = "tds73"), feature = "jiff"))]
+#[test_on_runtimes]
+async fn jiff_civil_datetime_tds72<S>(mut conn: tds_driver::Client<S>) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    let dt = jiff::civil::date(2020, 4, 20).at(16, 20, 0, 0);
+
+    let row = conn
+        .query("SELECT @P1", &[&dt])
+        .await?
+        .into_row()
+        .await?
+        .unwrap();
+
+    assert_eq!(Some(dt), row.get(0));
+
+    Ok(())
+}
+
+// As `naive_date_time_tds72_rounds_to_the_nearest_tick`.
+#[cfg(all(not(feature = "tds73"), feature = "jiff"))]
+#[test_on_runtimes]
+async fn jiff_civil_datetime_tds72_rounds_to_the_nearest_tick<S>(
+    mut conn: tds_driver::Client<S>,
+) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    let cases = [
+        ((0, 0, 0, 999_000_000), "2000-01-01 00:00:01.000"),
+        ((0, 0, 0, 998_300_000), "2000-01-01 00:00:00.997"),
+        ((0, 0, 0, 998_500_000), "2000-01-01 00:00:01.000"),
+        ((23, 59, 59, 999_000_000), "2000-01-02 00:00:00.000"),
+    ];
+
+    for ((h, m, s, nano), expected) in cases {
+        let dt = jiff::civil::date(2000, 1, 1).at(h, m, s, nano);
+
+        let row = conn
+            .query("SELECT CONVERT(varchar(23), @P1, 121)", &[&dt])
+            .await?
+            .into_row()
+            .await?
+            .unwrap();
+
+        assert_eq!(Some(expected), row.get::<&str, _>(0), "{dt}");
+    }
+
+    Ok(())
+}
+
+#[cfg(all(feature = "tds73", feature = "jiff"))]
+#[test_on_runtimes]
+async fn jiff_civil_datetime_columns<S>(mut conn: tds_driver::Client<S>) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    let dt = jiff::civil::date(2020, 4, 20).at(16, 20, 0, 0);
+
+    for column in ["smalldatetime", "datetime", "datetime2"] {
+        let table = random_table().await;
+
+        conn.execute(format!("CREATE TABLE ##{table} (date {column})"), &[])
+            .await?;
+        conn.execute(format!("INSERT INTO ##{table} (date) VALUES (@P1)"), &[&dt])
+            .await?
+            .total();
+
+        let row = conn
+            .query(format!("SELECT date FROM ##{table}"), &[])
+            .await?
+            .into_row()
+            .await?
+            .unwrap();
+
+        assert_eq!(Some(dt), row.get(0), "{column}");
+    }
+
+    Ok(())
+}
+
+#[cfg(all(feature = "tds73", feature = "jiff"))]
+#[test_on_runtimes]
+async fn jiff_civil_date_and_time<S>(mut conn: tds_driver::Client<S>) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    use jiff::civil::{Date, Time};
+
+    let date = jiff::civil::date(2020, 4, 20);
+    let time = jiff::civil::time(16, 20, 0, 123_456_700);
+
+    let mut query = Query::new("SELECT @P1, @P2, @P3, @P4");
+    query.bind(date);
+    query.bind(Option::<Date>::None);
+    query.bind(time);
+    query.bind(Option::<Time>::None);
+
+    let row = query.query(&mut conn).await?.into_row().await?.unwrap();
+
+    assert_eq!(Some(date), row.get(0));
+    assert_eq!(Option::<Date>::None, row.get(1));
+    assert_eq!(Some(time), row.get(2));
+    assert_eq!(Option::<Time>::None, row.get(3));
+
+    Ok(())
+}
+
+#[cfg(all(feature = "tds73", feature = "jiff"))]
+#[test_on_runtimes]
+async fn jiff_timestamp<S>(mut conn: tds_driver::Client<S>) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    use jiff::{tz::Offset, Timestamp};
+
+    let ts = Offset::UTC
+        .to_timestamp(jiff::civil::date(2020, 4, 20).at(16, 20, 0, 123_456_700))
+        .unwrap();
+
+    let mut query =
+        Query::new("SELECT @P1, @P2, CAST(SQL_VARIANT_PROPERTY(@P1, 'BaseType') AS nvarchar(32))");
+    query.bind(ts);
+    query.bind(Option::<Timestamp>::None);
+
+    let row = query.query(&mut conn).await?.into_row().await?.unwrap();
+
+    assert_eq!(Some(ts), row.get(0));
+    assert_eq!(Option::<Timestamp>::None, row.get(1));
+    assert_eq!(Some("datetime2"), row.get::<&str, _>(2));
+
+    // A datetimeoffset reads as its instant.
+    let row = conn
+        .query(
+            "SELECT CAST('2020-04-20T19:20:00.1234567+03:00' AS datetimeoffset(7))",
+            &[],
+        )
+        .await?
+        .into_row()
+        .await?
+        .unwrap();
+
+    assert_eq!(Some(ts), row.get(0));
+
+    Ok(())
+}
+
+#[cfg(all(feature = "tds73", feature = "jiff"))]
+#[test_on_runtimes]
+async fn jiff_zoned_datetime<S>(mut conn: tds_driver::Client<S>) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    use jiff::{
+        tz::{Offset, TimeZone},
+        ZonedDateTime,
+    };
+
+    let offset = Offset::constant(3);
+    let zoned = offset
+        .to_timestamp(jiff::civil::date(2020, 4, 20).at(16, 20, 0, 0))
+        .unwrap()
+        .to_zoned_datetime(TimeZone::fixed(offset));
+
+    let mut query = Query::new("SELECT @P1, @P2");
+    query.bind(zoned.clone());
+    query.bind(Option::<ZonedDateTime>::None);
+
+    let row = query.query(&mut conn).await?.into_row().await?.unwrap();
+    let read: ZonedDateTime = row.get(0).unwrap();
+
+    // `ZonedDateTime` equality compares instants only.
+    assert_eq!(
+        (read.timestamp(), read.offset()),
+        (zoned.timestamp(), offset)
+    );
+    assert_eq!(Option::<ZonedDateTime>::None, row.get(1));
+
+    // From a literal, as the server parses it.
+    let row = conn
+        .query(
+            "SELECT CAST('2020-04-20T16:20:00+03:00' AS datetimeoffset(7))",
+            &[],
+        )
+        .await?
+        .into_row()
+        .await?
+        .unwrap();
+    let read: ZonedDateTime = row.get(0).unwrap();
+
+    assert_eq!(
+        (read.timestamp(), read.offset()),
+        (zoned.timestamp(), offset)
+    );
+
+    Ok(())
+}
+
+// 9999-12-31 is a common "no end" value, and later in UTC than jiff's
+// `Timestamp::MAX`: it reads as a civil value only.
+#[cfg(all(feature = "tds73", feature = "jiff"))]
+#[test_on_runtimes]
+async fn jiff_reads_the_end_of_9999_as_a_civil_value<S>(
+    mut conn: tds_driver::Client<S>,
+) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    let row = conn
+        .query(
+            "SELECT CAST('9999-12-31 23:59:59.9999999' AS datetime2(7))",
+            &[],
+        )
+        .await?
+        .into_row()
+        .await?
+        .unwrap();
+
+    assert_eq!(
+        Some(jiff::civil::date(9999, 12, 31).at(23, 59, 59, 999_999_900)),
+        row.get(0)
+    );
+    assert!(row.try_get::<jiff::Timestamp, _>(0).is_err());
+
+    Ok(())
+}
+
 #[test_on_runtimes]
 async fn xml_read_write<S>(mut conn: tds_driver::Client<S>) -> Result<()>
 where

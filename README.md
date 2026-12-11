@@ -41,7 +41,7 @@ smol) and it does the rest.
 - 🪪 **Every auth method** — SQL logins (password buffers zeroized), Windows
   integrated auth (SSPI on Windows **and NTLM on Linux/macOS without Kerberos**),
   Kerberos/GSSAPI, and Azure AD tokens.
-- 🧱 **Rich data access** — typed rows, `chrono`/`time`/`rust_decimal`/`bigdecimal`,
+- 🧱 **Rich data access** — typed rows, `jiff`/`time`/`rust_decimal`/`bigdecimal`,
   optional `serde`, streaming results, and column metadata (type, size, scale,
   nullability, identity).
 - ⚡ **Real workloads** — bulk insert (whole-table or a column list), stored
@@ -123,7 +123,8 @@ and `Config::from_jdbc_string(…)` are both supported, or build one fluently wi
 | `native-tls` | Encryption via the OS TLS stack (schannel / Secure Transport / OpenSSL) | ✅ |
 | `rustls` | Pure-Rust TLS via `rustls` (recommended on macOS/Apple) | |
 | `vendored-openssl` | Statically-linked OpenSSL | |
-| `chrono` / `time` | Date-time values via `chrono` / the `time` crate | |
+| `jiff` / `time` | Date-time values via `jiff` (recommended) / the `time` crate | |
+| `chrono` | Date-time values via `chrono`. **Deprecated:** chrono is unmaintained ([RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543)); use `jiff` | |
 | `rust_decimal` / `bigdecimal` | `numeric`/`decimal` via `Decimal` / `BigDecimal` | |
 | `serde` | `Serialize`/`Deserialize` for result types | |
 | `sql-browser-tokio` / `-smol` | Resolve named instances via SQL Browser | |
